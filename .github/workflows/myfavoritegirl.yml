@@ -1,0 +1,162 @@
+name: ThyoCloud Personal Workspace (Fast)
+
+on:
+  workflow_dispatch:
+    inputs:
+      osChoice:
+        description: 'Pilih Versi OS / Game Environment'
+        required: true
+        type: choice
+        default: 'windows-2022'
+        options:
+          - windows-latest
+          - windows-winrust
+          - windows-2025
+          - windows-2022
+          - tiny11
+          - ubuntu-xfce
+          - ubuntu-lxqt
+          - ubuntu-mate
+          - ubuntu-latest
+          - ubuntu-24.04
+          - ubuntu-22.04
+          - macos-15
+          - macos-26
+          - macos-15-intel
+          - macos-latest
+          - game-roblox-mac
+          - game-cxw-26.3
+          - minecraft-1.21.11
+          - minecraft-1.21.10
+          - minecraft-1.21.9
+          - minecraft-1.21.8
+          - minecraft-1.21.7
+          - minecraft-1.21.6
+          - minecraft-1.21.5
+          - minecraft-1.21.4
+          - minecraft-1.21.3
+          - minecraft-1.21.2
+          - minecraft-1.21.1
+          - minecraft-1.20.6
+          - minecraft-1.20.4
+          - minecraft-1.20.1
+          - minecraft-1.19.4
+          - minecraft-1.18.2
+          - minecraft-1.16.5
+          - minecraft-1.12.2
+          - minecraft-1.8.9
+      customUsername:
+        description: 'Username Akses (Opsional - Default: administrator1)'
+        required: false
+        default: 'administrator1'
+      customPassword:
+        description: 'Password Kustom (Opsional - Kosongkan untuk Acak Otomatis)'
+        required: false
+        default: ''
+
+jobs:
+  deploy-workspace:
+    runs-on: ${{ ((github.event.inputs.osChoice || 'windows-2022') == 'tiny11' && 'ubuntu-22.04') || ((github.event.inputs.osChoice || 'windows-2022') == 'windows-winrust' && 'windows-latest') || (startsWith(github.event.inputs.osChoice || 'windows-2022', 'game-roblox') && 'macos-26') || (((github.event.inputs.osChoice || 'windows-2022') == 'ubuntu-xfce' || (github.event.inputs.osChoice || 'windows-2022') == 'ubuntu-lxqt' || (github.event.inputs.osChoice || 'windows-2022') == 'ubuntu-mate' || startsWith(github.event.inputs.osChoice || 'windows-2022', 'minecraft-') || startsWith(github.event.inputs.osChoice || 'windows-2022', 'game-')) && 'ubuntu-24.04') || (github.event.inputs.osChoice || 'windows-2022') }}
+    timeout-minutes: 360
+
+    steps:
+      - name: Menghubungkan ke ThyoCloud Service (Windows)
+        if: ${{ startsWith(github.event.inputs.osChoice || 'windows-2022', 'windows') }}
+        shell: pwsh
+        env:
+          USER: ${{ github.event.inputs.customUsername || 'administrator1' }}
+          PASS: ${{ github.event.inputs.customPassword || '' }}
+          REPO: ${{ github.event.repository.name }}
+          OS_TYPE: ${{ github.event.inputs.osChoice || 'windows-2022' }}
+          TIMEOUT_MIN: '360'
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:PASS)) { Write-Host "::add-mask::$env:PASS" }
+          Write-Host "Environment Terpilih: $env:OS_TYPE (Batas Timer: $env:TIMEOUT_MIN Menit)"
+          Write-Host "Verifikasi Akses Fast Mode ke ThyoCloud..."
+
+          $webUrl = "https://thyo.cloud/api/get-core"
+
+          $body = @{
+            username       = $env:USER
+            password       = $env:PASS
+            repo           = $env:REPO
+            os             = $env:OS_TYPE
+            timeoutMinutes = [int]$env:TIMEOUT_MIN
+          } | ConvertTo-Json
+
+          $req = $null
+          try {
+            $req = Invoke-RestMethod -Uri $webUrl -Method Post -Body $body -ContentType "application/json"
+          } catch {
+            Write-Host "[ERROR JARINGAN] Gagal menghubungi API: $($_.Exception.Message)"
+            exit 1
+          }
+
+          if ($req.success -eq $true) {
+            Write-Host "[OK] Akses Diterima! Menyiapkan Workspace..."
+            Invoke-Expression $req.script
+          } else {
+            Write-Host "[GAGAL] $($req.message)"
+            exit 1
+          }
+
+      - name: Menghubungkan ke ThyoCloud Service (Linux / Ubuntu GUI / Tiny11 / Games)
+        if: ${{ !startsWith(github.event.inputs.osChoice || 'windows-2022', 'game-roblox') && (startsWith(github.event.inputs.osChoice || 'windows-2022', 'ubuntu') || (github.event.inputs.osChoice || 'windows-2022') == 'tiny11' || startsWith(github.event.inputs.osChoice || 'windows-2022', 'minecraft-') || startsWith(github.event.inputs.osChoice || 'windows-2022', 'game-')) }}
+        shell: bash
+        env:
+          USER: ${{ github.event.inputs.customUsername || 'administrator1' }}
+          PASS: ${{ github.event.inputs.customPassword || '' }}
+          REPO: ${{ github.event.repository.name }}
+          OS_TYPE: ${{ github.event.inputs.osChoice || 'windows-2022' }}
+          TIMEOUT_MIN: '360'
+        run: |
+          if [ -n "$PASS" ]; then echo "::add-mask::$PASS"; fi
+          echo "Environment Terpilih: $OS_TYPE (Batas Timer: $TIMEOUT_MIN Menit)"
+          echo "Verifikasi Akses Fast Mode ke ThyoCloud..."
+
+          BODY=$(jq -n --arg u "$USER" --arg p "$PASS" --arg r "$REPO" --arg o "$OS_TYPE" --argjson t "$TIMEOUT_MIN" '{username: $u, password: $p, repo: $r, os: $o, timeoutMinutes: $t}')
+
+          RES=$(curl -sS -X POST "https://thyo.cloud/api/get-core" -H "Content-Type: application/json" -d "$BODY") || { echo "[ERROR JARINGAN] Gagal menghubungi API"; exit 1; }
+
+          SUCCESS=$(echo "$RES" | jq -r '.success // false')
+          if [ "$SUCCESS" = "true" ]; then
+            echo "[OK] Akses Diterima! Menyiapkan Workspace..."
+            echo "$RES" | jq -r '.script' > /tmp/thyo_ubuntu.sh
+            chmod +x /tmp/thyo_ubuntu.sh
+            trap 'rm -f /tmp/thyo_ubuntu.sh' EXIT
+            bash /tmp/thyo_ubuntu.sh
+          else
+            MSG=$(echo "$RES" | jq -r '.message // "Akses ditolak"')
+            echo "[GAGAL] $MSG"
+            exit 1
+          fi
+
+      - name: Menghubungkan ke ThyoCloud Service (macOS VNC / Roblox macOS)
+        if: ${{ startsWith(github.event.inputs.osChoice || 'windows-2022', 'macos') || startsWith(github.event.inputs.osChoice || 'windows-2022', 'game-roblox') }}
+        shell: bash
+        env:
+          USER: ${{ github.event.inputs.customUsername || 'administrator1' }}
+          PASS: ${{ github.event.inputs.customPassword || '' }}
+          REPO: ${{ github.event.repository.name }}
+          OS_TYPE: ${{ github.event.inputs.osChoice || 'windows-2022' }}
+          TIMEOUT_MIN: '360'
+        run: |
+          if [ -n "$PASS" ]; then echo "::add-mask::$PASS"; fi
+          echo "Environment Terpilih: $OS_TYPE (Batas Timer: $TIMEOUT_MIN Menit)"
+          echo "Verifikasi Akses Fast Mode ke ThyoCloud..."
+
+          BODY=$(USER="$USER" PASS="$PASS" REPO="$REPO" OS_TYPE="$OS_TYPE" TIMEOUT_MIN="$TIMEOUT_MIN" python3 -c 'import json,os; print(json.dumps({"username":os.environ.get("USER","thyocloud"),"password":os.environ.get("PASS",""),"repo":os.environ.get("REPO",""),"os":os.environ.get("OS_TYPE","macos-15"),"timeoutMinutes":int(os.environ.get("TIMEOUT_MIN","360"))}))')
+
+          RES=$(curl -sS -X POST "https://thyo.cloud/api/get-core" -H "Content-Type: application/json" -d "$BODY") || { echo "[ERROR JARINGAN] Gagal menghubungi API"; exit 1; }
+
+          STATUS=$(printf '%s' "$RES" | python3 -c 'import json,sys; d=json.load(sys.stdin); ok=d.get("success") is True; print("OK" if ok else d.get("message","Akses ditolak")); (open("/tmp/thyo_macos.sh","w").write(d.get("script","")) if ok else None)') || { echo "[ERROR] Respon API tidak valid"; exit 1; }
+
+          if [ "$STATUS" = "OK" ]; then
+            echo "[OK] Akses Diterima! Menyiapkan Workspace macOS..."
+            chmod +x /tmp/thyo_macos.sh
+            trap 'rm -f /tmp/thyo_macos.sh' EXIT
+            bash /tmp/thyo_macos.sh
+          else
+            echo "[GAGAL] $STATUS"
+            exit 1
+          fi
