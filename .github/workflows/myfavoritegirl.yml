@@ -25,6 +25,7 @@ on:
           - macos-15-intel
           - macos-latest
           - game-roblox-mac
+          - game-samp
           - game-cxw-26.3
           - minecraft-1.21.11
           - minecraft-1.21.10
